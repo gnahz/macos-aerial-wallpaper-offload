@@ -155,15 +155,32 @@ rm -rf "/Volumes/<ExternalDrive>/WallpaperAerials-APFS.sparsebundle"
 
 ## Hermes skill install
 
-Hermes can install the skill directly from the raw `SKILL.md` URL once published:
+Install through the Hermes skills registry / skills.sh resolver:
 
 ```bash
-hermes skills install https://raw.githubusercontent.com/<owner>/macos-aerial-wallpaper-offload/main/skills/macos-aerial-wallpaper-offload/SKILL.md --name macos-aerial-wallpaper-offload
+hermes skills install skills-sh/gnahz/macos-aerial-wallpaper-offload/skills/macos-aerial-wallpaper-offload --category apple
 ```
 
-Or add the repo as a tap:
+Inspect without installing:
 
 ```bash
-hermes skills tap add <owner>/macos-aerial-wallpaper-offload
-hermes skills search aerial wallpaper
+hermes skills inspect skills-sh/gnahz/macos-aerial-wallpaper-offload/skills/macos-aerial-wallpaper-offload
+```
+
+Registry detail page:
+
+```text
+https://skills.sh/gnahz/macos-aerial-wallpaper-offload/skills/macos-aerial-wallpaper-offload
+```
+
+You can also add this GitHub repo as a Hermes tap:
+
+```bash
+hermes skills tap add gnahz/macos-aerial-wallpaper-offload
+```
+
+Or install the single-file `SKILL.md` directly from raw GitHub if you do not need the helper scripts:
+
+```bash
+hermes skills install https://raw.githubusercontent.com/gnahz/macos-aerial-wallpaper-offload/main/skills/macos-aerial-wallpaper-offload/SKILL.md --name macos-aerial-wallpaper-offload --category apple
 ```

@@ -10,6 +10,8 @@ metadata:
     tags: [macos, wallpaper, aerials, storage, external-drive, sparsebundle, apfs]
     category: apple
     related_skills: [macos-storage-management]
+    homepage: https://github.com/gnahz/macos-aerial-wallpaper-offload
+    registry: https://skills.sh/gnahz/macos-aerial-wallpaper-offload/skills/macos-aerial-wallpaper-offload
 ---
 
 # macOS Aerial Wallpaper Offload
