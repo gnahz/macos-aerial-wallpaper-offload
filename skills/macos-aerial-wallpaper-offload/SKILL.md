@@ -1,7 +1,7 @@
 ---
 name: macos-aerial-wallpaper-offload
 description: "Use when moving macOS Aerial wallpaper downloads/assets off the internal SSD to an external drive without reformatting it. Implements the working APFS sparsebundle mount plus Aerial downloader tmp symlink pattern."
-version: 1.0.0
+version: 1.1.0
 author: Hermes Agent
 license: MIT
 platforms: [macos]
@@ -230,6 +230,53 @@ fi
 hdiutil detach "$AERIALS" 2>/dev/null || true
 # Restore latest aerials.localbak.* backup from the external backup folder.
 ```
+
+## Crash caveat observed on macOS 26.5.1
+
+On at least one macOS 26.5.1 system, replacing `~/Library/Containers/com.apple.wallpaper.extension.aerials/Data/tmp` with a symlink to `aerials/.tmp` made the same-filesystem rename test pass, but caused `WallpaperAerialsExtension` to crash during sandbox initialization:
+
+```text
+libsystem_secinit.dylib
+failed integrity checks for container at ~/Library/Containers/com.apple.wallpaper.extension.aerials/Data: Invalid argument
+Wallpaper Timeline: Acquire Wallpaper: NSCocoaErrorDomain (4099)
+```
+
+Diagnostic command:
+
+```bash
+log show --last 2m --style compact \
+  --predicate '(process CONTAINS[c] "Wallpaper" OR process CONTAINS[c] "ReportCrash" OR eventMessage CONTAINS[c] "aerial" OR eventMessage CONTAINS[c] "wallpaper") && (eventMessage CONTAINS[c] "failed integrity" OR eventMessage CONTAINS[c] "NSCocoaErrorDomain (4099)" OR eventMessage CONTAINS[c] "Too many corpses")'
+```
+
+If this happens, use the reload-safe helper instead of leaving `Data/tmp` permanently local:
+
+```bash
+AERIALS="$HOME/Library/Application Support/com.apple.wallpaper/aerials" \
+TMP="$HOME/Library/Containers/com.apple.wallpaper.extension.aerials/Data/tmp" \
+~/bin/reload-wallpaper-aerials-extension-for-offload.sh
+```
+
+The helper intentionally performs this order:
+
+1. Remove `Data/tmp` if it is a symlink.
+2. Recreate `Data/tmp` as a real local directory.
+3. Reload `WallpaperAerialsExtension` / `WallpaperAgent` while `Data/tmp` is real so `libsystem_secinit` container-integrity checks pass.
+4. Wait until `WallpaperAerialsExtension` is running and no fresh `failed integrity checks` / `NSCocoaErrorDomain (4099)` logs appear.
+5. Move aside the temporary local `Data/tmp` directory and recreate the symlink:
+
+   ```text
+   Data/tmp -> ~/Library/Application Support/com.apple.wallpaper/aerials/.tmp
+   ```
+
+This keeps the same-filesystem final-rename fix while avoiding a pre-existing `Data/tmp` symlink during extension sandbox startup. If the extension does not start within the wait window, the helper leaves `Data/tmp` as a real directory and exits non-zero rather than restoring a symlink before integrity has been proven clean.
+
+The setup script copies this helper to:
+
+```text
+~/bin/reload-wallpaper-aerials-extension-for-offload.sh
+```
+
+The LaunchAgent mount helper runs it only immediately after a fresh sparsebundle attach, not on every 30-second LaunchAgent tick.
 
 ## Common Pitfalls
 

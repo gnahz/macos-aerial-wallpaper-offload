@@ -125,6 +125,28 @@ finally:
 PY
 ```
 
+## Reload-safe WallpaperAerialsExtension startup
+
+On macOS 26.5.1, `WallpaperAerialsExtension` can fail sandbox/container integrity checks if `Data/tmp` is already a symlink when the extension starts. The setup now installs a reload helper that uses this safer order:
+
+1. Temporarily remove the `Data/tmp` symlink and recreate `Data/tmp` as a real local directory.
+2. Reload `WallpaperAerialsExtension` / `WallpaperAgent`.
+3. Wait until `WallpaperAerialsExtension` is running and no fresh integrity failures appear in logs.
+4. Restore the offload symlink:
+
+   ```text
+   ~/Library/Containers/com.apple.wallpaper.extension.aerials/Data/tmp
+   -> ~/Library/Application Support/com.apple.wallpaper/aerials/.tmp
+   ```
+
+Manual helper invocation:
+
+```bash
+AERIALS="$HOME/Library/Application Support/com.apple.wallpaper/aerials" \
+TMP="$HOME/Library/Containers/com.apple.wallpaper.extension.aerials/Data/tmp" \
+~/bin/reload-wallpaper-aerials-extension-for-offload.sh
+```
+
 ## Rollback
 
 ```bash

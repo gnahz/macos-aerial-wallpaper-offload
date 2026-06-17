@@ -26,9 +26,16 @@ fi
 IMG="$EXTERNAL_VOLUME/${IMAGE_NAME}.sparsebundle"
 BACKUP_ROOT="$EXTERNAL_VOLUME/WallpaperAerials-backups"
 MOUNT_SCRIPT="$HOME/bin/mount-wallpaper-aerials.sh"
+RELOAD_SCRIPT="$HOME/bin/reload-wallpaper-aerials-extension-for-offload.sh"
 LAUNCH_AGENT="$HOME/Library/LaunchAgents/local.wallpaper-aerials-mount.plist"
+SCRIPT_DIR="${0:A:h}"
+BUNDLED_RELOAD_SCRIPT="$SCRIPT_DIR/reload-wallpaper-aerials-extension.sh"
 
 mkdir -p "$BACKUP_ROOT" "$HOME/bin" "$HOME/Library/LaunchAgents"
+if [[ -f "$BUNDLED_RELOAD_SCRIPT" ]]; then
+  cp "$BUNDLED_RELOAD_SCRIPT" "$RELOAD_SCRIPT"
+  chmod 755 "$RELOAD_SCRIPT"
+fi
 
 if [[ -L "$AERIALS" ]]; then
   echo "Refusing to operate: AERIALS is a symlink: $AERIALS -> $(readlink "$AERIALS")" >&2
@@ -79,21 +86,20 @@ chmod 700 "$AERIALS/.tmp"
 chown -R "$USER":staff "$AERIALS" 2>/dev/null || true
 
 mkdir -p "$(dirname "$TMP")"
+# Keep Data/tmp as a real local directory during WallpaperAerialsExtension startup.
+# On macOS 26.5.1, a pre-existing symlink here can fail libsystem_secinit
+# container integrity checks. The reload helper restores the symlink only
+# after WallpaperAerialsExtension is running cleanly.
 if [[ -L "$TMP" ]]; then
-  CURRENT="$(readlink "$TMP")"
-  if [[ "$CURRENT" != "$AERIALS/.tmp" ]]; then
-    echo "Replacing existing tmp symlink: $TMP -> $CURRENT"
-    rm "$TMP"
-    ln -s "$AERIALS/.tmp" "$TMP"
-  fi
-elif [[ -e "$TMP" ]]; then
-  TMP_BACKUP="$TMP.localbak.$TS"
-  echo "Backing up tmp folder: $TMP_BACKUP"
+  echo "Removing tmp symlink before WallpaperAerialsExtension reload: $TMP -> $(readlink "$TMP")"
+  rm "$TMP"
+elif [[ -e "$TMP" && ! -d "$TMP" ]]; then
+  TMP_BACKUP="$TMP.localbak.$TS.notdir"
+  echo "Backing up non-directory tmp path: $TMP_BACKUP"
   mv "$TMP" "$TMP_BACKUP"
-  ln -s "$AERIALS/.tmp" "$TMP"
-else
-  ln -s "$AERIALS/.tmp" "$TMP"
 fi
+mkdir -p "$TMP"
+chmod 700 "$TMP"
 
 cat > "$MOUNT_SCRIPT" <<EOF
 #!/bin/zsh
@@ -101,21 +107,23 @@ set -euo pipefail
 IMG="$IMG"
 MNT="$AERIALS"
 TMP="$TMP"
+RELOAD_SCRIPT="$RELOAD_SCRIPT"
 mkdir -p "\$MNT"
+attached=0
 if ! /sbin/mount | /usr/bin/grep -F " on \$MNT " >/dev/null; then
   if [[ -e "\$IMG" ]]; then
     /usr/bin/hdiutil attach "\$IMG" -mountpoint "\$MNT" -owners on -nobrowse >/dev/null
+    attached=1
   else
     exit 0
   fi
 fi
 mkdir -p "\$MNT/videos" "\$MNT/thumbnails" "\$MNT/.tmp"
 chmod 700 "\$MNT/.tmp"
-if [[ ! -L "\$TMP" ]]; then
-  if [[ -e "\$TMP" ]]; then
-    mv "\$TMP" "\$TMP.localbak.\$(date +%Y%m%d-%H%M%S)"
-  fi
-  ln -s "\$MNT/.tmp" "\$TMP"
+# Only run the reload-safe tmp-symlink sequence immediately after a fresh attach.
+# The LaunchAgent runs every 30 seconds; avoid reloading WallpaperAgent repeatedly.
+if [[ "\$attached" = "1" && -x "\$RELOAD_SCRIPT" ]]; then
+  AERIALS="\$MNT" TMP="\$TMP" "\$RELOAD_SCRIPT" || true
 fi
 EOF
 chmod 755 "$MOUNT_SCRIPT"
@@ -146,6 +154,17 @@ EOF
 launchctl bootout "gui/$(id -u)" "$LAUNCH_AGENT" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$LAUNCH_AGENT" 2>/dev/null || true
 launchctl kickstart -k "gui/$(id -u)/local.wallpaper-aerials-mount" 2>/dev/null || true
+
+if [[ -x "$RELOAD_SCRIPT" ]]; then
+  echo "Reloading WallpaperAerialsExtension with real tmp first, then restoring the offload tmp symlink..."
+  AERIALS="$AERIALS" TMP="$TMP" "$RELOAD_SCRIPT"
+else
+  echo "Reload helper missing; falling back to direct tmp symlink creation." >&2
+  if [[ -e "$TMP" || -L "$TMP" ]]; then
+    mv "$TMP" "$TMP.localbak.$TS.before-direct-symlink"
+  fi
+  ln -s "$AERIALS/.tmp" "$TMP"
+fi
 
 echo "Verifying same-filesystem rename..."
 python3 - <<'PY'
